@@ -22,6 +22,17 @@ def test_keywords_operators_and_emoji():
     ]
 
 
+def test_loadbearing_is_a_keyword():
+    assert types("loadbearing x = 1✨") == [
+        TokenType.LOADBEARING,
+        TokenType.IDENTIFIER,
+        TokenType.EQUAL,
+        TokenType.NUMBER,
+        TokenType.SPARKLES,
+        TokenType.EOF,
+    ]
+
+
 def test_two_character_operators_are_greedy():
     assert types("== != <= >= ||") == [
         TokenType.EQUAL_EQUAL,
@@ -51,6 +62,23 @@ def test_string_may_contain_em_dash_and_opening_quote():
     assert tokenize("“x — “y”")[0].literal == "x — “y"
 
 
+def test_comment_ending_in_newline_advances_the_line():
+    tokens = tokenize("— comment\nx")
+    assert tokens[0] == Token(TokenType.IDENTIFIER, "x", None, 2)
+    assert tokens[-1].line == 2
+
+
+def test_comment_at_end_of_file_does_not_advance_the_line():
+    tokens = tokenize("x — comment")
+    assert tokens[0].line == 1
+    assert tokens[-1].line == 1
+
+
+def test_consecutive_comment_lines_advance_the_line():
+    tokens = tokenize("— one\n— two\n— three\nx")
+    assert tokens[0] == Token(TokenType.IDENTIFIER, "x", None, 4)
+
+
 @pytest.mark.parametrize(
     ("source", "line", "message"),
     [
@@ -65,6 +93,7 @@ def test_string_may_contain_em_dash_and_opening_quote():
         ("“a\\", 1, "unterminated string"),
         ("a & b", 1, "unexpected character '&', did you mean '&&'?"),
         ("a | b", 1, "unexpected character '|', did you mean '||'?"),
+        ("a @ b", 1, "unexpected character '@'"),
     ],
 )
 def test_lexical_errors(source: str, line: int, message: str):

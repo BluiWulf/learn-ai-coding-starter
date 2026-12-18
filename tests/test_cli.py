@@ -19,6 +19,60 @@ def test_runs_a_file():
     assert completed.stderr == ""
 
 
+def test_check_accepts_valid_syntax_without_executing(tmp_path: Path):
+    program = tmp_path / "valid.slop"
+    program.write_text("hallucinate(“should not run”)✨\n", encoding="utf-8")
+    completed = run_cli("--check", str(program))
+    assert completed.returncode == 0
+    assert completed.stdout == ""
+    assert completed.stderr == ""
+
+
+def test_check_reports_syntax_errors(tmp_path: Path):
+    program = tmp_path / "syntax.slop"
+    program.write_text("slop x✨\n", encoding="utf-8")
+    completed = run_cli("--check", str(program))
+    assert completed.returncode == 1
+    assert completed.stdout == ""
+    assert completed.stderr == (
+        "SlopLang syntax error at line 1: "
+        "expected '=' after variable name, an initializer is required, found '✨'\n"
+    )
+
+
+def test_check_reports_lexical_errors(tmp_path: Path):
+    program = tmp_path / "lexical.slop"
+    program.write_text('hallucinate("hi")✨\n', encoding="utf-8")
+    completed = run_cli("--check", str(program))
+    assert completed.returncode == 1
+    assert completed.stdout == ""
+    assert "SlopLang lexical error at line 1" in completed.stderr
+
+
+def test_check_ignores_runtime_errors(tmp_path: Path):
+    program = tmp_path / "runtime.slop"
+    program.write_text("hallucinate(missing)✨\n", encoding="utf-8")
+    completed = run_cli("--check", str(program))
+    assert completed.returncode == 0
+    assert completed.stdout == ""
+    assert completed.stderr == ""
+
+
+def test_check_flag_can_follow_the_path(tmp_path: Path):
+    program = tmp_path / "valid.slop"
+    program.write_text("slop x = 1✨\n", encoding="utf-8")
+    completed = run_cli(str(program), "--check")
+    assert completed.returncode == 0
+    assert completed.stdout == ""
+    assert completed.stderr == ""
+
+
+def test_check_requires_exactly_one_file():
+    completed = run_cli("--check")
+    assert completed.returncode == 2
+    assert "--check" in completed.stderr
+
+
 def test_error_goes_to_stderr_after_earlier_output(tmp_path: Path):
     program = tmp_path / "boom.slop"
     program.write_text("hallucinate(“before”)✨\nhallucinate(missing)✨\n", encoding="utf-8")
@@ -26,6 +80,16 @@ def test_error_goes_to_stderr_after_earlier_output(tmp_path: Path):
     assert completed.returncode == 1
     assert completed.stdout == "before\n"
     assert completed.stderr == "SlopLang runtime error at line 2: undefined variable 'missing'\n"
+    assert "Traceback" not in completed.stderr
+
+
+def test_division_by_zero_does_not_show_a_traceback(tmp_path: Path):
+    program = tmp_path / "division.slop"
+    program.write_text("hallucinate(1 / 0)✨\n", encoding="utf-8")
+    completed = run_cli(str(program))
+    assert completed.returncode == 1
+    assert completed.stdout == ""
+    assert completed.stderr == "SlopLang runtime error at line 1: division by zero\n"
     assert "Traceback" not in completed.stderr
 
 

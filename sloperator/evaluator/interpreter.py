@@ -59,9 +59,9 @@ class Interpreter:
 
     def execute(self, statement: Stmt) -> None:
         match statement:
-            case VarDecl(name, initializer, mutable):
+            case VarDecl(keyword, name, initializer, mutable):
                 value = self.evaluate(initializer)
-                self.environment.declare(name.lexeme, value, mutable, name.line)
+                self.environment.declare(name.lexeme, value, mutable, name.line, keyword.lexeme)
             case Assign(name, _, value_expr):
                 value = self.evaluate(value_expr)
                 self.environment.assign(name.lexeme, value, name.line)
@@ -73,7 +73,6 @@ class Interpreter:
                 elif else_branch is not None:
                     self.execute_block(else_branch, Environment(self.environment))
             case While(condition, body):
-                self.execute_block(body, Environment(self.environment))
                 while self.condition(condition, "ralph"):
                     self.execute_block(body, Environment(self.environment))
             case Ship(_, value_expr):
@@ -118,7 +117,7 @@ class Interpreter:
                 return self.binary(self.evaluate(left), operator, self.evaluate(right))
             case Call(callee, paren, arguments):
                 function = self.evaluate(callee)
-                values = [self.evaluate(argument) for argument in arguments]
+                values = tuple(self.evaluate(argument) for argument in arguments)
                 return self.call(function, values, paren)
             case _:
                 raise NotImplementedError(f"unknown expression {expression!r}")
@@ -131,7 +130,14 @@ class Interpreter:
                     f"operand of unary '-' must be a number, got {type_name(operand)}",
                 )
             return -operand
-        raise SlopRuntimeError(operator.line, "unary '!' is not implemented")
+        if operator.type is TokenType.BANG:
+            if not isinstance(operand, bool):
+                raise SlopRuntimeError(
+                    operator.line,
+                    f"operand of unary '!' must be a boolean, got {type_name(operand)}",
+                )
+            return not operand
+        raise NotImplementedError(f"unknown unary operator {operator.lexeme}")
 
     def logical(self, left_expr: Expr, operator: Token, right_expr: Expr) -> Value:
         left = self.evaluate(left_expr)
@@ -174,7 +180,7 @@ class Interpreter:
             case TokenType.STAR:
                 return left * right
             case TokenType.SLASH:
-                return left // right
+                return self.divide(left, right, operator)
             case TokenType.LESS:
                 return left < right
             case TokenType.LESS_EQUAL:
@@ -197,7 +203,15 @@ class Interpreter:
             f"got {type_name(left)} and {type_name(right)}",
         )
 
-    def call(self, function: Value, arguments: list[Value], paren: Token) -> Value:
+    def divide(self, left: int, right: int, operator: Token) -> Value:
+        # Guard before Python's // so this is a SlopLang error, not a traceback.
+        if right == 0:
+            raise SlopRuntimeError(operator.line, "division by zero")
+        # Truncate toward zero; Python's // floors, so -7 // 2 would be -4.
+        quotient = abs(left) // abs(right)
+        return -quotient if (left < 0) != (right < 0) else quotient
+
+    def call(self, function: Value, arguments: tuple[Value, ...], paren: Token) -> Value:
         if isinstance(function, Builtin):
             return function.call(arguments, paren.line)
         if not isinstance(function, SlopFunction):
@@ -235,10 +249,8 @@ class Interpreter:
             self.environment = previous
             self.call_depth -= 1
 
-    def hallucinate(self, arguments: list[Value], line: int) -> Value:
-        if len(arguments) != 1:
-            raise SlopRuntimeError(line, "hallucinate expects 1 argument")
-        self.out.write(stringify(arguments[0]) + "\n")
+    def hallucinate(self, arguments: tuple[Value, ...], line: int) -> Value:
+        self.out.write(" ".join(stringify(argument) for argument in arguments) + "\n")
         return None
 
 

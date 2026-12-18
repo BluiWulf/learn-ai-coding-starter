@@ -19,6 +19,10 @@ def fails(source: str) -> str:
     ("expression", "expected"),
     [
         ("7 / 2", "3"),
+        ("-7 / 2", "-3"),
+        ("7 / -2", "-3"),
+        ("-7 / -2", "3"),
+        ("-1 / 2", "0"),
         ("2 - 3 * 4", "-10"),
         ("(2 - 3) * 4", "-4"),
         ("--5", "5"),
@@ -27,6 +31,13 @@ def fails(source: str) -> str:
 )
 def test_arithmetic(expression: str, expected: str):
     assert run(f"hallucinate({expression})✨") == f"{expected}\n"
+
+
+def test_division_by_zero_is_a_runtime_error():
+    assert fails("hallucinate(1 / 0)✨") == "SlopLang runtime error at line 1: division by zero"
+    assert (
+        fails("hallucinate(1 / (2 - 2))✨") == "SlopLang runtime error at line 1: division by zero"
+    )
 
 
 @pytest.mark.parametrize(
@@ -69,6 +80,41 @@ def test_assignment_walks_up_the_scope_chain():
 }
 hallucinate(x)✨"""
     assert run(source) == "2\n"
+
+
+def test_loadbearing_variable_can_be_read():
+    assert run("loadbearing x = 1✨\nhallucinate(x)✨") == "1\n"
+
+
+def test_assignment_to_loadbearing_is_a_runtime_error():
+    assert fails("loadbearing x = 1✨\nx = 2✨") == (
+        "SlopLang runtime error at line 2: cannot assign to loadbearing 'x'"
+    )
+
+
+def test_assignment_to_outer_loadbearing_from_inner_block_fails():
+    source = """loadbearing x = 1✨
+{
+    x = 2✨
+}"""
+    assert fails(source) == ("SlopLang runtime error at line 3: cannot assign to loadbearing 'x'")
+
+
+def test_loadbearing_can_be_shadowed_by_mutable_inner_binding():
+    source = """loadbearing x = 1✨
+{
+    slop x = 2✨
+    x = 3✨
+    hallucinate(x)✨
+}
+hallucinate(x)✨"""
+    assert run(source) == "3\n1\n"
+
+
+def test_loadbearing_cannot_be_redeclared_in_the_same_scope():
+    assert fails("loadbearing x = 1✨\nloadbearing x = 2✨") == (
+        "SlopLang runtime error at line 2: 'x' is already declared in this scope"
+    )
 
 
 def test_loop_body_is_a_fresh_scope_each_iteration():
@@ -145,6 +191,28 @@ hallucinate(f())✨
 hallucinate(f)✨
 hallucinate(hallucinate)✨"""
     assert run(source) == "0\n-42\nstr\n✅\n❌\nnil\n<clanker f>\n<clanker hallucinate>\n"
+
+
+def test_hallucinate_with_no_arguments_prints_a_blank_line():
+    assert run("hallucinate()✨") == "\n"
+
+
+def test_hallucinate_joins_arguments_with_spaces():
+    assert run("hallucinate(1, 2, 3)✨") == "1 2 3\n"
+
+
+def test_hallucinate_accepts_many_arguments_of_mixed_types():
+    source = """clanker f() { }
+hallucinate(“a”, 1, ✅, ❌, f(), f, hallucinate)✨"""
+    assert run(source) == "a 1 ✅ ❌ nil <clanker f> <clanker hallucinate>\n"
+
+
+def test_hallucinate_prints_one_line_per_call():
+    assert run("hallucinate(1, 2)✨\nhallucinate()✨\nhallucinate(3)✨") == "1 2\n\n3\n"
+
+
+def test_hallucinate_returns_nil():
+    assert run("hallucinate(hallucinate(1, 2))✨") == "1 2\nnil\n"
 
 
 def test_variation_selector_after_emoji_is_accepted():

@@ -1,0 +1,3 @@
+loadbearing greeting = “hello”✨
+loadbearing target = “slop”✨
+hallucinate(greeting + “, ” + target)✨
